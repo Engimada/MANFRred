@@ -277,7 +277,7 @@ df-messenger {
     if (ms) statusTimer = setTimeout(() => (statusEl.style.display = 'none'), ms);
   }
 
-  /* ---------- Unlock speech on the first tap (needed on phones) ---------- */
+  /* ---------- Unlock speech on first tap (phones) ---------- */
   let unlocked = false;
   function unlockSpeech() {
     if (unlocked || !('speechSynthesis' in window)) return;
@@ -290,31 +290,44 @@ df-messenger {
     window.addEventListener(ev, unlockSpeech, { capture: true })
   );
 
-  /* ---------- Read answers aloud ---------- */
+  /* ---------- Pick the most natural English voice available ---------- */
   let voice = null;
   function pickVoice() {
     const voices = window.speechSynthesis.getVoices();
-    voice = voices.find(v => v.lang === 'en-GB') ||
-            voices.find(v => v.lang && v.lang.startsWith('en')) || null;
+    const en = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+    const score = (v) => {
+      let s = 0;
+      if (/natural|neural|online/i.test(v.name)) s += 10;
+      if (/premium|enhanced/i.test(v.name)) s += 4;
+      if (/google/i.test(v.name)) s += 4;
+      const l = v.lang.toLowerCase().replace('_', '-');
+      if (l === 'en-gb') s += 3; else if (l === 'en-us') s += 1;
+      return s;
+    };
+    voice = en.sort((a, b) => score(b) - score(a))[0] || null;
+    console.log('Chosen voice:', voice ? voice.name + ' (' + voice.lang + ')' : 'none',
+                '| all English voices:', en.map(v => v.name));
   }
   if ('speechSynthesis' in window) {
     pickVoice();
     window.speechSynthesis.onvoiceschanged = pickVoice;
   }
 
+  /* ---------- Read answers aloud ---------- */
+  const SPEECH_RATE = 1.12; // raise for faster, lower for slower
+
   function speak(text) {
     if (!speakOn || !text || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     window.speechSynthesis.resume();
-    // Split into sentences: long utterances get cut off on Android
     const chunks = text.match(/[^.!?;:]+[.!?;:]*/g) || [text];
     chunks.forEach(chunk => {
       const piece = chunk.trim();
       if (!piece) return;
       const u = new SpeechSynthesisUtterance(piece);
-      u.lang = 'en-GB';
+      u.lang = (voice && voice.lang) || 'en-GB';
       if (voice) u.voice = voice;
-      u.rate = 0.95;
+      u.rate = SPEECH_RATE;
       window.speechSynthesis.speak(u);
     });
   }
@@ -331,7 +344,6 @@ df-messenger {
   }
 
   window.addEventListener('df-response-received', (event) => {
-    console.log('df-response-received', event.detail);
     const d = event.detail || {};
     const source =
       (d.data && d.data.messages) ||
@@ -354,6 +366,34 @@ df-messenger {
     status(speakOn ? 'Spoken answers on' : 'Spoken answers off', 1500);
   });
 
+  /* ---------- Send text into the chat ---------- */
+  function sendToChat(text) {
+    // Newer Messenger versions
+    if (typeof df.sendQuery === 'function') { df.sendQuery(text); return 'sent'; }
+
+    // Older Messenger: use its input box inside the shadow DOM
+    let ui = null;
+    try {
+      const chat = df.shadowRoot.querySelector('df-messenger-chat');
+      ui = chat.shadowRoot.querySelector('df-messenger-user-input');
+    } catch (e) { /* not found */ }
+    const root = ui && ui.shadowRoot;
+    const input = root && root.querySelector('input');
+    if (!input) return 'none';
+
+    input.focus();
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+    const sendBtn = root.querySelector('#sendIcon, .send-icon, button');
+    if (sendBtn) { sendBtn.click(); return 'sent'; }
+
+    input.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, composed: true
+    }));
+    return 'filled';
+  }
+
   /* ---------- Voice input ---------- */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
@@ -375,22 +415,22 @@ df-messenger {
 
     rec.onresult = (e) => {
       const text = e.results[0][0].transcript;
-      status('Heard: ' + text, 2500);
-      if (typeof df.sendQuery === 'function') {
-        df.sendQuery(text);
-      } else {
-        status('Heard you, but this chat version cannot receive it.', 6000);
-      }
+      const result = sendToChat(text);
+      if (result === 'sent') status('Heard: ' + text, 2500);
+      else if (result === 'filled') status('Heard: ' + text + ' (tap send)', 6000);
+      else status('Heard: "' + text + '". Open the chat first, then try again.', 6000);
     };
+
     rec.onerror = (e) => {
       micBtn.classList.remove('active');
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        status('Microphone blocked. Allow it in your browser’s site settings.', 6000);
-      } else if (e.error === 'no-speech') {
-        status('Didn’t hear anything. Try again.', 3000);
-      } else {
-        status('Mic error: ' + e.error, 5000);
-      }
+      const msgs = {
+        'not-allowed': 'Microphone blocked. Allow it in your browser’s site settings.',
+        'service-not-allowed': 'Microphone blocked. Allow it in your browser’s site settings.',
+        'no-speech': 'Didn’t hear anything. Try again.',
+        'network': 'This browser’s speech service isn’t available. Try Chrome or Edge (Opera and Brave don’t support it).',
+        'audio-capture': 'No microphone found.'
+      };
+      status(msgs[e.error] || ('Mic error: ' + e.error), 6000);
     };
     rec.onend = () => micBtn.classList.remove('active');
   }
