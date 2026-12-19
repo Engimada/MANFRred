@@ -203,5 +203,107 @@ df-messenger {
     language-code="en"
   ></df-messenger>
 
+<style>
+  .voice-btn {
+    position: fixed;
+    bottom: 24px;
+    width: 52px;
+    height: 52px;
+    border: none;
+    border-radius: 50%;
+    background: #6f4e37;
+    color: #fff;
+    font-size: 22px;
+    cursor: pointer;
+    z-index: 9999;
+  }
+  #micBtn { left: 24px; }
+  #speakBtn { left: 88px; }
+  .voice-btn.active { background: #c0392b; }
+  .voice-btn.off { opacity: 0.5; }
+</style>
+
+<button id="micBtn" class="voice-btn" title="Speak your question" aria-label="Speak your question">🎤</button>
+<button id="speakBtn" class="voice-btn" title="Read answers aloud (on/off)" aria-label="Toggle spoken answers">🔊</button>
+
+<script>
+  const df = document.querySelector('df-messenger');
+  const micBtn = document.getElementById('micBtn');
+  const speakBtn = document.getElementById('speakBtn');
+  let speakOn = true;
+
+  /* ---------- Listen to answers ---------- */
+  function collectText(node, out) {
+    if (!node) return;
+    if (Array.isArray(node)) { node.forEach(n => collectText(n, out)); return; }
+    if (typeof node === 'string') { out.push(node); return; }
+    if (typeof node !== 'object' || node.type === 'button' || node.type === 'divider') return;
+    if (node.title) collectText(node.title, out);
+    if (node.text) collectText(node.text, out);
+    if (node.payload) collectText(node.payload, out);
+    if (node.richContent) collectText(node.richContent, out);
+  }
+
+  function speak(text) {
+    if (!speakOn || !text) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-GB';
+    u.rate = 0.95;
+    window.speechSynthesis.speak(u);
+  }
+
+  window.addEventListener('df-response-received', (event) => {
+    console.log('df-response-received', event.detail); // handy for debugging
+    const d = event.detail || {};
+    const source =
+      (d.data && d.data.messages) ||
+      (d.response && d.response.queryResult && d.response.queryResult.fulfillmentMessages) ||
+      [];
+    const parts = [];
+    collectText(source, parts);
+    const clean = parts.join(' ')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\S+@\S+\.\S+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    speak(clean);
+  });
+
+  speakBtn.addEventListener('click', () => {
+    speakOn = !speakOn;
+    speakBtn.classList.toggle('off', !speakOn);
+    if (!speakOn) window.speechSynthesis.cancel();
+  });
+
+  /* ---------- Voice input ---------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    micBtn.style.display = 'none'; // browser doesn't support it
+  } else {
+    const rec = new SR();
+    rec.lang = 'en-GB';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    micBtn.addEventListener('click', () => {
+      window.speechSynthesis.cancel();
+      try { rec.start(); micBtn.classList.add('active'); } catch (e) { /* already listening */ }
+    });
+
+    rec.onresult = (e) => {
+      const text = e.results[0][0].transcript;
+      if (typeof df.sendQuery === 'function') {
+        df.sendQuery(text);
+      } else {
+        console.warn('sendQuery not available in this Messenger version');
+        df.renderCustomText && df.renderCustomText(text, false);
+      }
+    };
+    rec.onend = () => micBtn.classList.remove('active');
+    rec.onerror = () => micBtn.classList.remove('active');
+  }
+</script>
+  
 </body>
 </html>
