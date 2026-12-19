@@ -256,7 +256,7 @@ df-messenger {
 <button id="micBtn" class="voice-btn" aria-label="Speak your question" title="Speak your question">
   <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
 </button>
-<button id="speakBtn" class="voice-btn" aria-label="Read answers aloud (on/off)" title="Read answers aloud (on/off)">
+<button id="speakBtn" class="voice-btn off" aria-label="Read answers aloud (on/off)" title="Read answers aloud (on/off)">
   <svg class="on-icon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>
   <svg class="off-icon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.59 3L19 9.41 17.59 8 15 10.59 12.41 8 11 9.41 13.59 12 11 14.59 12.41 16 15 13.41 17.59 16 19 14.59 16.41 12z" transform="translate(1 0)"/></svg>
 </button>
@@ -267,7 +267,7 @@ df-messenger {
   const micBtn = document.getElementById('micBtn');
   const speakBtn = document.getElementById('speakBtn');
   const statusEl = document.getElementById('voiceStatus');
-  let speakOn = true;
+  let speakOn = false;
   let statusTimer;
 
   function status(msg, ms = 4000) {
